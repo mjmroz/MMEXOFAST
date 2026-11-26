@@ -41,7 +41,7 @@ def get_kwargs(filename):
     else:
         # Default for unknown telescopes
         kwargs = {
-            "phot_fmt": "flux",
+            "phot_fmt": "mag",
             "bandpass": band,
             "plot_properties": {"label": label, "marker": "o"},
         }
@@ -153,7 +153,7 @@ class Observatory:
     def __init__(
         self,
         name,
-        phot_fmt="flux",
+        phot_fmt="mag",
         usecols=None,
         ephemerides_file=None,
         ephemerides_loader=None,

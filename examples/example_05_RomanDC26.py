@@ -30,14 +30,15 @@ def fit_lc(lc_num, verbose=False):
 
     file_prefix = "WFIRST.{0:03}".format(lc_num)
     
-    datasets = [
-        MulensModel.MulensData(file_name=data.file_F146, phot_fmt="mag", zeropoint=26.0),
-        MulensModel.MulensData(file_name=data.file_F087, phot_fmt="mag", zeropoint=26.0),
-        MulensModel.MulensData(file_name=data.file_F213, phot_fmt="mag", zeropoint=26.0), 
-    ]
+    # datasets = [
+    #     MulensModel.MulensData(file_name=data.file_F146, phot_fmt="mag", zeropoint=26.0),
+    #     MulensModel.MulensData(file_name=data.file_F087, phot_fmt="mag", zeropoint=26.0),
+    #     MulensModel.MulensData(file_name=data.file_F213, phot_fmt="mag", zeropoint=26.0), 
+    # ]
     
     fitter = mmexo.MMEXOFASTFitter(
-        datasets=datasets,
+        # datasets=datasets,
+        files=[data.file_F146, data.file_F087, data.file_F213],
         coords=data.coords,
         fit_type="binary_lens",
         verbose=verbose,
@@ -90,8 +91,8 @@ big_close_planets = [27, 120, 124, 128, 172]
 slow_parallax = [124, 128, 217]  # 66 is broke
 dip_anom = [47, 74, 95, 103]
 bad_t0 = [12, 40, 81, 107, 208, 217, 227]
-
-# lc_nums = [69]
+    
+lc_nums = [1]
 #lc_nums= [62, 69, 163,193, 258] #high_mag
 workers = 20
 def _run_parallel(lc_list):
