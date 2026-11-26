@@ -656,6 +656,8 @@ class WideAxisParameterEstimator(ParameterEstimator):
 
         See Han et al. 2006 eq. 9.
         https://ui.adsabs.harvard.edu/abs/2006ApJ...638.1080H/abstract
+        and Hwang et al. 2022 eq. 4.
+        https://iopscience.iop.org/article/10.3847/1538-3881/ac38ad/pdf
         """
         if self._q is None:
             #     self._q = 0.5 * np.abs(self.delta_A) * (self.rho**2)
