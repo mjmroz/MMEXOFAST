@@ -874,4 +874,3 @@ class IntermediateResults:
         state = self.__dict__.copy()
         state["anomaly_type"] = self.anomaly_type
         return state
-
