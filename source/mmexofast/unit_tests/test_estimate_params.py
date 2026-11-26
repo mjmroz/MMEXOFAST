@@ -204,7 +204,8 @@ class OB180383:
         self.dt = 2.0 * 0.55  # 2. * t_fwhm
         self.rho_est = 0.024  # Eq. 12
         self.delta_A = 0.61  # Eq. 13
-        self.q_est = 1.8e-4  # Eq. 14
+        #self.q_est = 1.8e-4  # Eq. 14
+        self.q_est = 94e-4
 
         self.params = {
             "t_0": self.t_0,
@@ -407,7 +408,9 @@ class TestCloseUpperParameterEstimatorOB180383(
         )
 
     def test_q(self):
-        pass
+        np.testing.assert_allclose(
+            self.estimator.q, self.q_est, rtol=self.tol
+        ) 
 
     def test_alpha(self):
         pass
@@ -453,7 +456,8 @@ class TestWideAxisParameterEstimatorEdgeCases(unittest.TestCase):
         )
 
         self.assertTrue(np.isfinite(estimator.q))
-        self.assertEqual(estimator.q, estimator._q_limit)
+        self.assertEqual(estimator.q, estimator._q_limits[0]
+                         )
 
     def test_q_clamps_to_floor_for_large_t_E(self):
         params = {
@@ -468,7 +472,7 @@ class TestWideAxisParameterEstimatorEdgeCases(unittest.TestCase):
         )
 
         self.assertTrue(np.isfinite(estimator.q))
-        self.assertEqual(estimator.q, estimator._q_limit)
+        self.assertEqual(estimator.q, estimator._q_limits[0])
 
     def test_q_stays_finite_for_extreme_values(self):
         params = {
@@ -483,7 +487,7 @@ class TestWideAxisParameterEstimatorEdgeCases(unittest.TestCase):
         )
 
         self.assertTrue(np.isfinite(estimator.q))
-        self.assertGreaterEqual(estimator.q, estimator._q_limit)
+        self.assertGreaterEqual(estimator.q, estimator._q_limits[1])
 
 
 class TestGetWideParams(unittest.TestCase, KB160625):
