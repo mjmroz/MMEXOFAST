@@ -1977,7 +1977,7 @@ class CloseUpperParameterEstimator(WideAxisParameterEstimator):
                 "Use 'dwarf', 'giant', or 'point'."
             )
         super().__init__(params, limit=limit)
-
+        self._q = q
         if rho is not None:
             self._rho = rho
         self._eta_not, self._mu, self._phi = None, None, None
@@ -2079,7 +2079,12 @@ class CloseUpperParameterEstimator(WideAxisParameterEstimator):
     @property
     def q(self):
         """
-        Planet-to-star mass ratio, set at construction (default 0.004).
+        Planet-to-star mass ratio, set at constructio.
+        see Gould, A., & Loeb, A. 1992:
+        https://scixplorer.org/abs/1992ApJ...396..104G
+        and Gaudi, B. S., & Gould, A. 1997:
+        https://scixplorer.org/abs/1997ApJ...486...85G
+
         """
         if self._q is None:
             self._q = (self.params["dt"] / self.t_E) ** 2.0
