@@ -553,7 +553,7 @@ class WideAxisParameterEstimator(ParameterEstimator):
         super().__init__(params, limit=limit)
         self._delta_A = None
         self._a_pspl = None
-        self._q_limit = 1e-5
+        self._q_limits = [1e-7, 1]
 
     def get_rho(self):
         """
@@ -666,10 +666,20 @@ class WideAxisParameterEstimator(ParameterEstimator):
                 * ((self.s**2) + 1)
                 * np.sin(np.deg2rad(self.alpha)) ** 2
             )
-            if self._q < self._q_limit:
-                self._q = self._q_limit
+            self._limit_q()
         return self._q
 
+    def _limit_q(self):
+        """
+        Limit the mass ratio q to be within the specified range.
+
+        If q is below the lower limit, it is set to the lower limit.
+        If q is above the upper limit, it is set to the upper limit.
+        """
+        if self._q < self._q_limits[0] or np.isnan(self._q):
+            self._q = self._q_limits[0]
+        elif self._q > self._q_limits[1]:
+            self._q = self._q_limits[1]
     @property
     def a_pspl(self):
         """
@@ -1016,8 +1026,7 @@ class WideAxisGridSearchEstimator(WideAxisParameterEstimator):
         Grid values of s for the grid search.
 
         If ``s_grid`` was provided at construction, returns that directly.
-        Otherwise, constructs a uniform grid of ``n_s=4`` points centered
-        on the analytic ``s`` estimate with step size ``d_s=0.01 * s``.
+        Otherwise, it bypass it by setting n_s=1.  
 
         Returns
         -------
@@ -1964,7 +1973,7 @@ class CloseUpperParameterEstimator(WideAxisParameterEstimator):
         ``'giant'``, or ``'point'``. ``'GG97'`` is not supported and will
         raise a ``ValueError``.
     q : float, optional
-        Planet-to-star mass ratio. Default is 0.004.
+        Planet-to-star mass ratio.
     rho : float, optional
         Source size relative to the Einstein radius. If provided, overrides
         the value computed from ``limit``. Default is None.
@@ -2088,8 +2097,7 @@ class CloseUpperParameterEstimator(WideAxisParameterEstimator):
         """
         if self._q is None:
             self._q = (self.params["dt"] / self.t_E) ** 2.0
-            if self._q < self._q_limit:
-                self._q = self._q_limit
+            self._limit_q()
         return self._q
 
     @property
@@ -2427,8 +2435,7 @@ class CloseAxisParameterEstimator(WideAxisParameterEstimator):
                 * (self.s / self.u_0)
                 * np.abs((np.sin(np.deg2rad(self.alpha))) ** 3)
             )
-            if self._q < self._q_limit:
-                self._q = self._q_limit
+            self._limit_q()
         return self._q
 
     @property
