@@ -680,6 +680,7 @@ class WideAxisParameterEstimator(ParameterEstimator):
             self._q = self._q_limits[0]
         elif self._q > self._q_limits[1]:
             self._q = self._q_limits[1]
+
     @property
     def a_pspl(self):
         """
@@ -1026,7 +1027,7 @@ class WideAxisGridSearchEstimator(WideAxisParameterEstimator):
         Grid values of s for the grid search.
 
         If ``s_grid`` was provided at construction, returns that directly.
-        Otherwise, it bypass it by setting n_s=1.  
+        Otherwise, it bypass it by setting n_s=1.
 
         Returns
         -------
