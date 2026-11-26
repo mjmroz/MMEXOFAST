@@ -873,5 +873,5 @@ class IntermediateResults:
     def __getstate__(self):
         state = self.__dict__.copy()
         state["anomaly_type"] = self.anomaly_type
-        state.pop("_anomaly_type", None)
         return state
+
