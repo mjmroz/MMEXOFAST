@@ -875,9 +875,3 @@ class IntermediateResults:
         state["anomaly_type"] = self.anomaly_type
         state.pop("_anomaly_type", None)
         return state
-
-    def __setstate__(self, state):
-        anomaly_type = state.pop("anomaly_type", None)
-        self.__dict__.update(state)
-        self._anomaly_type = None
-        self.anomaly_type = anomaly_type
