@@ -670,7 +670,7 @@ class MMEXOFASTFitter:
             if idx is not None:
                 self.completed_steps = self.completed_steps[:idx]
 
-        self._parce_datasets()
+        self._parce_datasets(datasets, files, saved_state)
 
         # Single source of truth for all Model and Event construction in this
         # fitter. event_config is rebuilt after renormalization because dataset
@@ -747,7 +747,7 @@ class MMEXOFASTFitter:
                 "finite_source_point_lens must be a bool, string, or a non-negative float."
             )
 
-    def _parce_datasets(self, datasets, files):
+    def _parce_datasets(self, datasets, files, saved_state):
         """
         Parse datasets from either pre-loaded MulensData objects or file paths.
 
@@ -757,6 +757,8 @@ class MMEXOFASTFitter:
             Pre-loaded dataset objects.
         files : str or list of str, optional
             Data file paths to load.
+        saved_state : dict
+            Computed state restored from a restart file.
         """
         # Dataset construction
         if files is not None:
