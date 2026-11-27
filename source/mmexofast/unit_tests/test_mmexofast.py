@@ -1,6 +1,7 @@
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import MulensModel
 import numpy as np
@@ -441,3 +442,31 @@ class TestBuildProtectedMask(unittest.TestCase):
         wing = np.abs(data.time - (self.T_0 + 40.0)) < 1.0
         self.assertTrue(wing.any())
         self.assertFalse(np.any(mask[wing]))
+
+
+class TestDatasetLabelFluxFixMappings(unittest.TestCase):
+    def test_custom_label_keeps_flux_fix_settings_mapped(self):
+        """A custom label remains the key for per-dataset flux fixes."""
+        dataset = Mock()
+        dataset.plot_properties = {"label": "my_ogle"}
+        dataset.time = np.array([2456836.0, 2456837.0])
+        dataset.flux = np.array([1.0, 2.0])
+        dataset.telescope = "OGLE"
+        dataset.bandpass = "I"
+
+        fitter = MMEXOFASTFitter.__new__(MMEXOFASTFitter)
+        fitter.datasets = [dataset]
+        fitter.fix_blend_flux = {"my_ogle": 0.0}
+        fitter.fix_source_flux = {"my_ogle": 1.5}
+
+        fitter._validate_dataset_labels()
+        fitter.fix_blend_flux_map = fitter._map_label_dict_to_datasets(
+            fitter.fix_blend_flux
+        )
+        fitter.fix_source_flux_map = fitter._map_label_dict_to_datasets(
+            fitter.fix_source_flux
+        )
+
+        self.assertEqual(dataset.plot_properties["label"], "my_ogle")
+        self.assertEqual(fitter.fix_blend_flux_map[dataset], 0.0)
+        self.assertEqual(fitter.fix_source_flux_map[dataset], 1.5)
