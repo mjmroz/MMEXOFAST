@@ -126,8 +126,10 @@ def set_filename_from_MulensData(
             "nYYYYMMDD.BAND.TELESCOPE.whateveryouwant."
         )
     good = mulensdata.good
+    if good is None:
+        good = np.full(mulensdata.time.shape, True)
     date = Time(
-        mulensdata.time[good][np.argmax(mulensdata.flux)], format="jd"
+        mulensdata.time[good][np.argmax(mulensdata.flux[good])], format="jd"
     ).strftime("%Y%m%d")
     filename = f"n{date}.{band}.{telescope}.{suffix}".rstrip(".") + ".dat"
 
