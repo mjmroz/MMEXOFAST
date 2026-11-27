@@ -670,32 +670,7 @@ class MMEXOFASTFitter:
             if idx is not None:
                 self.completed_steps = self.completed_steps[:idx]
 
-        # Dataset construction
-        if files is not None:
-            self.datasets = self._create_mulensdata_objects(
-                files, saved_datasets=saved_state.get("datasets")
-            )
-        elif datasets is not None:
-            self.datasets = datasets
-            self._validate_dataset_labels()
-        elif saved_state.get("datasets"):
-            self.datasets = saved_state["datasets"]
-        else:
-            raise ValueError(
-                "Provide at least one of: 'files', 'datasets', or "
-                "'restart_file'."
-            )
-
-        self._check_dataset_labels_unique()
-
-        # Flux-fixing maps (depend on self.fix_blend_flux /
-        # self.fix_source_flux set by _set_config_attributes above)
-        self.fix_blend_flux_map = self._map_label_dict_to_datasets(
-            self.fix_blend_flux
-        )
-        self.fix_source_flux_map = self._map_label_dict_to_datasets(
-            self.fix_source_flux
-        )
+        self._parce_datasets()
 
         # Single source of truth for all Model and Event construction in this
         # fitter. event_config is rebuilt after renormalization because dataset
@@ -771,6 +746,45 @@ class MMEXOFASTFitter:
             raise TypeError(
                 "finite_source_point_lens must be a bool, string, or a non-negative float."
             )
+
+    def _parce_datasets(self, datasets, files):
+        """
+        Parse datasets from either pre-loaded MulensData objects or file paths.
+
+        Parameters
+        ----------
+        datasets : list of MulensModel.MulensData, optional
+            Pre-loaded dataset objects.
+        files : str or list of str, optional
+            Data file paths to load.
+        """
+        # Dataset construction
+        if files is not None:
+            self.datasets = self._create_mulensdata_objects(
+                files, saved_datasets=saved_state.get("datasets")
+            )
+
+        elif datasets is not None:
+            self.datasets = datasets
+
+            self._validate_dataset_labels()
+        elif saved_state.get("datasets"):
+            self.datasets = saved_state["datasets"]
+
+        else:
+            raise ValueError(
+                "Provide at least one of: 'files', 'datasets', or "
+                "'restart_file'."
+            )
+
+
+
+        # Flux-fixing maps (depend on self.fix_blend_flux /
+        # self.fix_source_flux set by _set_config_attributes above)
+        self._check_dataset_labels_unique()
+        self.fix_blend_flux_map = self._map_label_dict_to_datasets(self.fix_blend_flux)
+        self.fix_source_flux_map = self._map_label_dict_to_datasets(self.fix_source_flux)
+
 
     def _load_restart_data(self, restart_file) -> tuple[dict, dict]:
         """
