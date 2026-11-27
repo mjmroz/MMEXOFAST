@@ -1795,9 +1795,11 @@ class MMEXOFASTFitter:
             path = self._output_config.output_dir
             path.mkdir(parents=True, exist_ok=True)
             for dataset in datasets:
-                set_filename_from_MulensData(dataset, suffix=suffix)
+                filename = set_filename_from_MulensData(
+                    dataset, suffix=suffix, update_label=False
+                )
                 dataset_path = os.path.join(
-                    path, dataset.plot_properties["label"]
+                    path, filename
                 )
                 if dataset.input_fmt == "mag":
                     phot = dataset.mag

@@ -2,7 +2,7 @@ import os.path
 
 import numpy as np
 from astropy.time import Time
-
+from datetime import datetime
 from .config import PACKAGE_DATA_PATH
 from .dc18 import get_ephemerides as get_dc18_ephemerides
 
@@ -60,17 +60,28 @@ def get_telescope_band_from_filename(filename):
 
     Returns
     -------
-    tuple
-        (telescope, band)
+    telescope
+    band
     """
     if filename[-1] == ".":
         filename += " "
 
     basename = os.path.basename(filename).split(".")
+    fail = False
     if len(basename) < 4:
+        fail = True
+    date_str = basename[0]
+    print(f"date_str: {date_str}")
+    if len(date_str) != 9 or date_str[0] != "n":
+        fail = True
+    else:
+        try:
+            date = datetime.strptime(date_str[1:], "%Y%m%d")
+        except ValueError:
+            fail = True
+    if fail:
         raise ValueError(
-            f"Filename ({filename}) must have the format "
-            + "nYYYYMMDD.BAND.TELESCOPE.whateveryouwant"
+            "Filename must be in the format nYYYYMMDD.BAND.TELESCOPE.whateveryouwant"
         )
 
     band = basename[1]
@@ -78,33 +89,34 @@ def get_telescope_band_from_filename(filename):
     return telescope, band
 
 
-def set_filename_from_MulensData(mulensdata, suffix="MMEXOFAST"):
+def set_filename_from_MulensData(
+    mulensdata, suffix="MMEXOFAST", update_label=True
+):
     """
-    Construct a filename stored in the MulensData.plot_properties object.
+    Construct an output filename from a MulensData object.
+
     Parameters
     ----------
     mulensdata : MulensData
-        MulensData object
+        MulensData object.
     suffix : str, optional
-        Suffix to append to the filename (default: "")
+        Suffix to append to the filename.
+    update_label : bool, optional
+        If True, store the generated filename in ``plot_properties["label"]``.
+
+    Returns
+    -------
+    str
+        Generated filename.
     """
-    date = Time(
-        mulensdata.time[np.argmax(mulensdata.flux)], format="jd"
-    ).strftime("%Y%m%d")
-
-    telescope = getattr(mulensdata, "telescope", None)
-    band = getattr(mulensdata, "bandpass", None)
-
-    if telescope is None or band is None:
-        label = mulensdata.plot_properties.get("label")
-        if label is not None:
-            parsed_telescope, parsed_band = get_telescope_band_from_filename(
-                label
-            )
-            telescope = (
-                telescope if telescope is not None else parsed_telescope
-            )
-            band = band if band is not None else parsed_band
+    label = mulensdata.plot_properties.get("label")
+    if isinstance(label, str) and validate_filename(label):
+        parsed_telescope, parsed_band = get_telescope_band_from_filename(label)
+        telescope = getattr(mulensdata, "telescope", None) or parsed_telescope
+        band = getattr(mulensdata, "bandpass", None) or parsed_band
+    else:
+        telescope = getattr(mulensdata, "telescope", None)
+        band = getattr(mulensdata, "bandpass", None)
 
     if telescope is None or band is None:
         raise ValueError(
@@ -112,12 +124,18 @@ def set_filename_from_MulensData(mulensdata, suffix="MMEXOFAST"):
             "set telescope/bandpass or use a filename label in the format "
             "nYYYYMMDD.BAND.TELESCOPE.whateveryouwant."
         )
+    good = mulensdata.good
+    date = Time(
+        mulensdata.time[good][np.argmax(mulensdata.flux)], format="jd"
+    ).strftime("%Y%m%d")
+    filename = f"n{date}.{band}.{telescope}.{suffix}.dat".rstrip(".")
 
     mulensdata._telescope = telescope
     mulensdata.bandpass = band
-    mulensdata.plot_properties["label"] = (
-        f"n{date}.{band}.{telescope}.{suffix}.dat".rstrip(".")
-    )
+    if update_label:
+        mulensdata.plot_properties["label"] = filename
+    return filename
+
 
 
 # ============================================================================
