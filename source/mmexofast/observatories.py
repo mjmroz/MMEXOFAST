@@ -1,8 +1,9 @@
 import os.path
+from datetime import datetime
 
 import numpy as np
 from astropy.time import Time
-from datetime import datetime
+
 from .config import PACKAGE_DATA_PATH
 from .dc18 import get_ephemerides as get_dc18_ephemerides
 
@@ -128,14 +129,13 @@ def set_filename_from_MulensData(
     date = Time(
         mulensdata.time[good][np.argmax(mulensdata.flux)], format="jd"
     ).strftime("%Y%m%d")
-    filename = f"n{date}.{band}.{telescope}.{suffix}".rstrip(".")+".dat"
+    filename = f"n{date}.{band}.{telescope}.{suffix}".rstrip(".") + ".dat"
 
     mulensdata._telescope = telescope
     mulensdata.bandpass = band
     if update_label:
         mulensdata.plot_properties["label"] = filename
     return filename
-
 
 
 # ============================================================================

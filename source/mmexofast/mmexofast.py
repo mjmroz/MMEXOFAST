@@ -779,14 +779,15 @@ class MMEXOFASTFitter:
                 "'restart_file'."
             )
 
-
-
         # Flux-fixing maps (depend on self.fix_blend_flux /
         # self.fix_source_flux set by _set_config_attributes above)
         self._check_dataset_labels_unique()
-        self.fix_blend_flux_map = self._map_label_dict_to_datasets(self.fix_blend_flux)
-        self.fix_source_flux_map = self._map_label_dict_to_datasets(self.fix_source_flux)
-
+        self.fix_blend_flux_map = self._map_label_dict_to_datasets(
+            self.fix_blend_flux
+        )
+        self.fix_source_flux_map = self._map_label_dict_to_datasets(
+            self.fix_source_flux
+        )
 
     def _load_restart_data(self, restart_file) -> tuple[dict, dict]:
         """
@@ -1786,10 +1787,14 @@ class MMEXOFASTFitter:
 
         if self._output_config:
             self._save_datasets(
-                suffix="MMEXOFAST_renorm", datasets=self.datasets, no_outliers=True
+                suffix="MMEXOFAST_renorm",
+                datasets=self.datasets,
+                no_outliers=True,
             )
 
-    def _save_datasets(self, suffix="", datasets=None, no_outliers=False) -> None:
+    def _save_datasets(
+        self, suffix="", datasets=None, no_outliers=False
+    ) -> None:
         """
         Save the datasets to the output directory.
         """
@@ -1807,9 +1812,7 @@ class MMEXOFASTFitter:
                     good = dataset.good
                 else:
                     good = np.full(dataset.time.shape, True)
-                dataset_path = os.path.join(
-                    path, filename
-                )
+                dataset_path = os.path.join(path, filename)
 
                 if dataset.input_fmt == "mag":
                     phot = dataset.mag
@@ -1819,7 +1822,9 @@ class MMEXOFASTFitter:
                     err = dataset.err_flux
                 np.savetxt(
                     dataset_path,
-                    np.column_stack((dataset.time[good], phot[good], err[good])),
+                    np.column_stack(
+                        (dataset.time[good], phot[good], err[good])
+                    ),
                     fmt="%.10f %.10f %.10f",
                     delimiter=" ",
                 )
