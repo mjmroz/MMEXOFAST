@@ -72,7 +72,6 @@ def get_telescope_band_from_filename(filename):
     if len(basename) < 4:
         fail = True
     date_str = basename[0]
-    print(f"date_str: {date_str}")
     if len(date_str) != 9 or date_str[0] != "n":
         fail = True
     else:
