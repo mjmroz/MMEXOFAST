@@ -1797,7 +1797,7 @@ class MMEXOFASTFitter:
             )
 
     def _save_datasets(
-        self, suffix="", datasets=None, no_outliers=False
+        self, suffix="MMEXOFAST", datasets=None, no_outliers=False
     ) -> None:
         """
         Save datasets and, when requested, write a sidecar of excluded indices.
