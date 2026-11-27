@@ -1784,13 +1784,14 @@ class MMEXOFASTFitter:
 
         if self._output_config:
             self._save_datasets(
-                suffix="MMEXOFAST_renorm", datasets=self.datasets
+                suffix="MMEXOFAST_renorm", datasets=self.datasets, no_outliers=True
             )
 
-    def _save_datasets(self, suffix="", datasets=None) -> None:
+    def _save_datasets(self, suffix="", datasets=None, no_outliers=False) -> None:
         """
         Save the datasets to the output directory.
         """
+        suffix = self._output_config.file_prefix + suffix
         if self._output_config.save_datasets and datasets is not None:
             path = self._output_config.output_dir
             path.mkdir(parents=True, exist_ok=True)
@@ -1798,9 +1799,16 @@ class MMEXOFASTFitter:
                 filename = set_filename_from_MulensData(
                     dataset, suffix=suffix, update_label=False
                 )
+                if no_outliers:
+                    if sum(dataset.bad) > 0:
+                        suffix = f"{suffix}_no_outliers"
+                    good = dataset.good
+                else:
+                    good = np.full(dataset.time.shape, True)
                 dataset_path = os.path.join(
                     path, filename
                 )
+
                 if dataset.input_fmt == "mag":
                     phot = dataset.mag
                     err = dataset.err_mag
@@ -1809,7 +1817,7 @@ class MMEXOFASTFitter:
                     err = dataset.err_flux
                 np.savetxt(
                     dataset_path,
-                    np.column_stack((dataset.time, phot, err)),
+                    np.column_stack((dataset.time[good], phot[good], err[good])),
                     fmt="%.10f %.10f %.10f",
                     delimiter=" ",
                 )
@@ -3332,7 +3340,6 @@ class MMEXOFASTFitter:
             If any dataset has neither ``file_name`` nor a label.
         """
         for i, dataset in enumerate(self.datasets):
-            set_filename_from_MulensData(dataset)
             label = dataset.plot_properties.get("label")
             if not label:
                 if getattr(dataset, "file_name", None):
