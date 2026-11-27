@@ -321,6 +321,26 @@ class TestSetFilenameFromMulensData(unittest.TestCase):
             f"n{expected_date}.I.OGLE.MMEXOFAST.dat",
         )
 
+    def test_set_filename_from_MulensData_can_preserve_original_label(self):
+        """Output filename generation need not replace the dataset label."""
+        time = np.array([2450000.0, 2450001.0, 2450002.0])
+        flux = np.array([1.0, 3.0, 2.0])
+        dataset = MulensModel.MulensData(
+            data_list=[time, flux, np.ones_like(flux)],
+            phot_fmt="flux",
+            telescope="OGLE",
+            bandpass="I",
+            plot_properties={"label": "my_ogle"},
+        )
+
+        filename = observatories.set_filename_from_MulensData(
+            dataset, suffix="renorm", update_label=False
+        )
+
+        expected_date = Time(2450001.0, format="jd").strftime("%Y%m%d")
+        self.assertEqual(filename, f"n{expected_date}.I.OGLE.renorm.dat")
+        self.assertEqual(dataset.plot_properties["label"], "my_ogle")
+
     def test_set_filename_from_MulensData_rebuilds_from_original_label(self):
         """If metadata is missing, parse it from the original filename label."""
         time = np.array([2450000.0, 2450001.0, 2450002.0])
