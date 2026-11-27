@@ -266,7 +266,11 @@ class OutputConfig:
         Defaults to ``['latex']``.
     save_exozippy_init : bool
         Whether to save the EXOZIPPy initialization dict to a JSON file.
-
+    save_datasets : bool
+        Whether to save the datasets used in the fit to disk.  Each dataset
+        is saved in a separate file named according to its label and the
+        ``file_prefix``.
+        Defaults to ``True``.
     """
 
     output_dir: Path = field(default_factory=Path)
