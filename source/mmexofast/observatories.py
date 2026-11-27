@@ -128,7 +128,7 @@ def set_filename_from_MulensData(
     date = Time(
         mulensdata.time[good][np.argmax(mulensdata.flux)], format="jd"
     ).strftime("%Y%m%d")
-    filename = f"n{date}.{band}.{telescope}.{suffix}.dat".rstrip(".")
+    filename = f"n{date}.{band}.{telescope}.{suffix}".rstrip(".")+".dat"
 
     mulensdata._telescope = telescope
     mulensdata.bandpass = band
