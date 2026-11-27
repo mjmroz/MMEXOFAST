@@ -1800,23 +1800,34 @@ class MMEXOFASTFitter:
         self, suffix="", datasets=None, no_outliers=False
     ) -> None:
         """
-        Save the datasets to the output directory.
+        Save datasets and, when requested, write a sidecar of excluded indices.
         """
         suffix = self._output_config.file_prefix + suffix
         if self._output_config.save_datasets and datasets is not None:
             path = self._output_config.output_dir
             path.mkdir(parents=True, exist_ok=True)
             for dataset in datasets:
-                if no_outliers and dataset.good is not None:
-                    if sum(dataset.bad) > 0:
-                        _suffix = f"{suffix}_no_outliers"
-                        good = dataset.good
+                bad = np.asarray(dataset.bad, dtype=bool)
+                outlier_indices = np.flatnonzero(bad)
+                if no_outliers:
+                    good = (
+                        np.asarray(dataset.good, dtype=bool)
+                        if dataset.good is not None
+                        else ~bad
+                    )
+                    dataset_suffix = suffix
+                    if outlier_indices.size:
+                        dataset_suffix = f"{dataset_suffix}_no_outliers"
                 else:
                     good = np.full(dataset.time.shape, True)
-                    _suffix = suffix
+                    dataset_suffix = suffix
                 filename = set_filename_from_MulensData(
-                    dataset, suffix=_suffix, update_label=False
+                    dataset, suffix=dataset_suffix, update_label=False
                 )
+                if no_outliers:
+                    outliers_path = os.path.join(path, f"outliers_{filename}")
+                    np.savetxt(outliers_path, outlier_indices, fmt="%d")
+
                 dataset_path = os.path.join(path, filename)
 
                 if dataset.input_fmt == "mag":
