@@ -1,5 +1,7 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -470,3 +472,74 @@ class TestDatasetLabelFluxFixMappings(unittest.TestCase):
         self.assertEqual(dataset.plot_properties["label"], "my_ogle")
         self.assertEqual(fitter.fix_blend_flux_map[dataset], 0.0)
         self.assertEqual(fitter.fix_source_flux_map[dataset], 1.5)
+
+
+class TestSaveDatasets(unittest.TestCase):
+    def _make_fitter(self, output_dir, bad):
+        bad = np.asarray(bad, dtype=bool)
+        times = np.arange(2450000.0, 2450000.0 + bad.size)
+        dataset = SimpleNamespace(
+            time=times,
+            flux=np.arange(1.0, bad.size + 1.0),
+            err_flux=np.full(bad.size, 0.1),
+            input_fmt="flux",
+            bad=bad,
+            good=~bad,
+            plot_properties={"label": "my_ogle"},
+            telescope="OGLE",
+            bandpass="I",
+        )
+        fitter = MMEXOFASTFitter.__new__(MMEXOFASTFitter)
+        fitter._output_config = SimpleNamespace(
+            save_datasets=True,
+            file_prefix="run_",
+            output_dir=Path(output_dir),
+        )
+        return fitter, dataset
+
+    def test_saves_outlier_indices_and_only_good_data(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            fitter, dataset = self._make_fitter(
+                output_dir, [False, True, False, True]
+            )
+
+            fitter._save_datasets(
+                suffix="renorm", datasets=[dataset], no_outliers=True
+            )
+
+            files = list(Path(output_dir).glob("*.dat"))
+            data_file = next(
+                file for file in files if not file.name.startswith("outliers_")
+            )
+            outlier_file = next(
+                file for file in files if file.name.startswith("outliers_")
+            )
+            np.testing.assert_array_equal(
+                np.loadtxt(outlier_file, dtype=int), [1, 3]
+            )
+            np.testing.assert_allclose(
+                np.loadtxt(data_file),
+                np.column_stack(
+                    (
+                        dataset.time[dataset.good],
+                        dataset.flux[dataset.good],
+                        dataset.err_flux[dataset.good],
+                    )
+                ),
+            )
+            self.assertEqual(dataset.plot_properties["label"], "my_ogle")
+
+    def test_saves_dataset_when_there_are_no_outliers(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            fitter, dataset = self._make_fitter(
+                output_dir, [False, False, False]
+            )
+
+            fitter._save_datasets(
+                suffix="renorm", datasets=[dataset], no_outliers=True
+            )
+
+            self.assertEqual(len(list(Path(output_dir).glob("n*.dat"))), 1)
+            self.assertEqual(
+                len(list(Path(output_dir).glob("outliers_*.dat"))), 1
+            )
