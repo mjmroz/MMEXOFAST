@@ -1803,15 +1803,16 @@ class MMEXOFASTFitter:
             path = self._output_config.output_dir
             path.mkdir(parents=True, exist_ok=True)
             for dataset in datasets:
-                filename = set_filename_from_MulensData(
-                    dataset, suffix=suffix, update_label=False
-                )
-                if no_outliers:
+                if no_outliers and dataset.good is not None:
                     if sum(dataset.bad) > 0:
-                        suffix = f"{suffix}_no_outliers"
-                    good = dataset.good
+                        _suffix = f"{suffix}_no_outliers"
+                        good = dataset.good
                 else:
                     good = np.full(dataset.time.shape, True)
+                    _suffix = suffix
+                filename = set_filename_from_MulensData(
+                    dataset, suffix=_suffix, update_label=False
+                )
                 dataset_path = os.path.join(path, filename)
 
                 if dataset.input_fmt == "mag":
