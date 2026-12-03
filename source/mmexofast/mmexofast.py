@@ -425,10 +425,16 @@ class MMEXOFASTFitter:
         Whether to renormalize dataset errors during the workflow.
     parallax_point_lens : bool or str
         Whether to include parallax in the point lens fitting workflow.
+        Accepts ``True``, ``False``, or ``"grid"``. For
+        ``fit_type="point_lens"``, ``"grid"`` adds a parallax grid search.
         Default is True (include parallax).
-        If 'grid' a parallax grid search will be performed at the end of point lens workflow. TODO: but what is the reason for that?
     parallax_binary_lens : bool or str
-        Whether to include parallax in the binary lens fitting workflow.
+        Set to ``True`` to fit binary-lens parallax with MCMC, or ``"grid"``
+        to append the parallax-grid step to the binary workflow. The grid
+        value requires ``fit_type="binary_lens"`` and is enabled independently
+        of ``parallax_point_lens``. ``False`` disables binary-lens parallax.
+        MCMC branch seeds use point-lens parallax results when available;
+        otherwise they are built with ``_get_parallax_seed_params()``.
         Default is False.
     primary_location : str, optional
         Location name to treat as primary (e.g. ``'ground'``, ``'Spitzer'``).
@@ -631,6 +637,7 @@ class MMEXOFASTFitter:
             Path(restart_file) if restart_file is not None else None
         )
         config = self._merge_config(saved_config, locals())
+        self._validate_parallax_options(config)
         self._set_config_attributes(config)
 
         # Derived from the binary parameter estimators once they run; see
@@ -804,6 +811,62 @@ class MMEXOFASTFitter:
             len(state.get("all_fit_results", AllFitResults())),
         )
         return config, state
+
+    def _migrate_legacy_config(
+        self, saved_config: dict, locals_: dict
+    ) -> dict:
+        """Map legacy restart options to current configuration keys."""
+        legacy_keys = {
+            key: saved_config[key]
+            for key in ("parallax_grid", "no_parallax")
+            if key in saved_config and saved_config[key] is not None
+        }
+        legacy_values = {}
+        fit_type = locals_.get("fit_type") or saved_config.get("fit_type")
+        if "parallax_grid" in legacy_keys:
+            grid_key = (
+                "parallax_binary_lens"
+                if fit_type == "binary_lens"
+                else "parallax_point_lens"
+            )
+            legacy_values[grid_key] = (
+                "grid"
+                if legacy_keys["parallax_grid"]
+                else (
+                    False
+                    if grid_key == "parallax_binary_lens"
+                    else True
+                )
+            )
+        if legacy_keys.get("no_parallax") is True:
+            legacy_values["parallax_point_lens"] = False
+            legacy_values["parallax_binary_lens"] = False
+
+        for old_key, value in legacy_keys.items():
+            if old_key == "parallax_grid":
+                target_key = (
+                    "parallax_binary_lens"
+                    if fit_type == "binary_lens"
+                    else "parallax_point_lens"
+                )
+                description = (
+                    f"{old_key}={value!r} maps to "
+                    f"{target_key}={legacy_values.get(target_key)!r}"
+                )
+            else:
+                description = (
+                    f"{old_key}={value!r} maps to "
+                    "parallax_point_lens=False and "
+                    "parallax_binary_lens=False"
+                    if value is True
+                    else f"{old_key}={value!r} has no effect"
+                )
+            logger.info(
+                f"Legacy restart option {description}; use the new "
+                "parallax_point_lens and parallax_binary_lens options."
+            )
+
+        return legacy_values
 
     def _merge_config(self, saved_config: dict, locals_: dict) -> dict:
         """
