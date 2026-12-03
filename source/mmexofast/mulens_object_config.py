@@ -44,7 +44,7 @@ class ModelConfig:
 
     def build(
         self,
-        parameters: dict, 
+        parameters: dict,
         magnification_methods=None,
         magnification_methods_parameters=None,
         default_magnification_method=None,

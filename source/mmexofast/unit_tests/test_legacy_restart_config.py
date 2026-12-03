@@ -30,7 +30,9 @@ class TestLegacyRestartConfig(unittest.TestCase):
             return self.fitter._merge_config(saved_config, locals_)
 
     def test_legacy_binary_grid_maps_to_binary_grid_and_logs(self):
-        with self.assertLogs("mmexofast.mmexofast", level=logging.INFO) as logs:
+        with self.assertLogs(
+            "mmexofast.mmexofast", level=logging.INFO
+        ) as logs:
             config = self._merge_legacy_restart_config(
                 {
                     "fit_type": "binary_lens",
@@ -61,7 +63,9 @@ class TestLegacyRestartConfig(unittest.TestCase):
         self.assertEqual(config["parallax_point_lens"], "grid")
 
     def test_legacy_no_parallax_disables_both_new_options_and_logs(self):
-        with self.assertLogs("mmexofast.mmexofast", level=logging.INFO) as logs:
+        with self.assertLogs(
+            "mmexofast.mmexofast", level=logging.INFO
+        ) as logs:
             config = self._merge_legacy_restart_config(
                 {
                     "fit_type": "binary_lens",
@@ -79,7 +83,9 @@ class TestLegacyRestartConfig(unittest.TestCase):
         )
 
     def test_legacy_no_parallax_false_has_no_effect_and_logs(self):
-        with self.assertLogs("mmexofast.mmexofast", level=logging.INFO) as logs:
+        with self.assertLogs(
+            "mmexofast.mmexofast", level=logging.INFO
+        ) as logs:
             config = self._merge_legacy_restart_config(
                 {
                     "fit_type": "point_lens",

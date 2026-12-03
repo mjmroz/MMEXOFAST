@@ -829,7 +829,9 @@ class TestBinaryLensWorkflow(unittest.TestCase):
             set(branch_seeds),
         )
 
-    def test_binary_parallax_mcmc_seeds_each_branch_without_point_parallax(self):
+    def test_binary_parallax_mcmc_seeds_each_branch_without_point_parallax(
+        self,
+    ):
         fitter = self._make_fitter(
             parallax_binary_lens=True,
             parallax_point_lens=False,
@@ -868,7 +870,9 @@ class TestBinaryLensWorkflow(unittest.TestCase):
             },
         )
 
-    def test_binary_fit_without_binary_parallax_drops_parallax_parameters(self):
+    def test_binary_fit_without_binary_parallax_drops_parallax_parameters(
+        self,
+    ):
         fitter = self._make_fitter(parallax_binary_lens=False)
         self._prepare_binary_parallax_fit(fitter)
         estimated_params = (
@@ -880,17 +884,23 @@ class TestBinaryLensWorkflow(unittest.TestCase):
 
         anomaly_fitter, model_builder = self._run_mocked_binary_fit(fitter)
 
-        self.assertNotIn("pi_E_N", model_builder.call_args.kwargs["parameters"])
-        self.assertNotIn("pi_E_E", model_builder.call_args.kwargs["parameters"])
+        self.assertNotIn(
+            "pi_E_N", model_builder.call_args.kwargs["parameters"]
+        )
+        self.assertNotIn(
+            "pi_E_E", model_builder.call_args.kwargs["parameters"]
+        )
         self.assertEqual(anomaly_fitter.call_count, 1)
         initial_guess = anomaly_fitter.call_args.kwargs["initial_guess"]
         self.assertNotIn("pi_E_N", initial_guess)
         self.assertNotIn("pi_E_E", initial_guess)
         self.assertNotIn(
-            "pi_E_N", anomaly_fitter.call_args.kwargs.get("parameters_to_fit", [])
+            "pi_E_N",
+            anomaly_fitter.call_args.kwargs.get("parameters_to_fit", []),
         )
         self.assertNotIn(
-            "pi_E_E", anomaly_fitter.call_args.kwargs.get("parameters_to_fit", [])
+            "pi_E_E",
+            anomaly_fitter.call_args.kwargs.get("parameters_to_fit", []),
         )
         binary_keys = [
             record.model_key
@@ -1505,9 +1515,7 @@ class TestSelectBestPointLensModel(unittest.TestCase):
         fitter.all_fit_results.set(incomplete)
 
         self.assertIs(
-            fitter.select_best_model_by_type(
-                [fit_types.LensType.POINT]
-            ),
+            fitter.select_best_model_by_type([fit_types.LensType.POINT]),
             complete,
         )
 
@@ -1518,9 +1526,7 @@ class TestSelectBestPointLensModel(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(RuntimeError, "No fits found"):
-            fitter.select_best_model_by_type(
-                [fit_types.LensType.BINARY]
-            )
+            fitter.select_best_model_by_type([fit_types.LensType.BINARY])
 
     def test_select_best_model_by_typee_rejects_unsupported_values(self):
         fitter = self._make_fitter()
