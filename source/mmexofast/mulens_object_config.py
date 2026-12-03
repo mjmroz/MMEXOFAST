@@ -44,7 +44,7 @@ class ModelConfig:
 
     def build(
         self,
-        parameters: dict,
+        parameters: dict, 
         magnification_methods=None,
         magnification_methods_parameters=None,
         default_magnification_method=None,
@@ -54,7 +54,7 @@ class ModelConfig:
 
         Parameters
         ----------
-        parameters : dict
+        parameters : dict or MulensModel.Parameters
             The model parameters for this particular instance.
         magnification_methods : list, optional
             Magnification methods in MulensModel convention. Varies by
