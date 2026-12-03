@@ -886,6 +886,8 @@ class MMEXOFASTFitter:
         dict
             Merged configuration dict.
         """
+        saved_config = dict(saved_config)
+        legacy_values = self._migrate_legacy_config(saved_config, locals_)
         merged = {}
         for key in self.CONFIG_KEYS:
             if key in locals_ and locals_[key] is not None:
@@ -894,6 +896,16 @@ class MMEXOFASTFitter:
                 merged[key] = saved_config[key]
             else:
                 merged[key] = None
+
+        defaults = {
+            "parallax_point_lens": True,
+            "parallax_binary_lens": False,
+        }
+        for key, value in legacy_values.items():
+            if key in saved_config:
+                continue
+            if locals_.get(key) == defaults[key]:
+                merged[key] = value
         return merged
 
     def _set_config_attributes(self, config: dict) -> None:
@@ -907,6 +919,31 @@ class MMEXOFASTFitter:
         """
         for key in self.CONFIG_KEYS:
             setattr(self, key, config[key])
+
+    @staticmethod
+    def _validate_parallax_options(config: dict) -> None:
+        """Validate parallax option values and grid/workflow compatibility."""
+        for key in ("parallax_point_lens", "parallax_binary_lens"):
+            value = config[key]
+            if not (
+                value is True
+                or value is False
+                or (isinstance(value, str) and value == "grid")
+            ):
+                raise ValueError(
+                    f"{key} must be True, False, or 'grid'; "
+                    f"got {value!r}."
+                )
+
+        if (
+            config["parallax_binary_lens"] == "grid"
+            and config["fit_type"] != "binary_lens"
+        ):
+            raise ValueError(
+                "parallax_binary_lens='grid' requires "
+                "fit_type='binary_lens'; "
+                f"got {config['fit_type']!r}."
+            )
 
     def _restore_state(self, saved_state: dict) -> None:
         """

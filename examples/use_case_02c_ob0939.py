@@ -61,7 +61,7 @@ cont_fitter = mmexo.mmexofast.MMEXOFASTFitter(
     log_file=os.path.join(base_dir, cont_file_prefix + ".log"),
     renormalize_errors=True,
     verbose=True,
-    parallax_grid=True,
+    parallax_point_lens="grid",
     output_config=mmexo.mmexofast.OutputConfig(
         output_dir=base_dir,
         file_prefix=cont_file_prefix,
@@ -104,7 +104,7 @@ full_gr_fitter = mmexo.mmexofast.fit(
     files=ground_data_files,
     coords=coords,
     fit_type="point_lens",
-    parallax_grid=True,
+    parallax_point_lens="grid",
     renormalize_errors=True,
     verbose=True,
     log_file=os.path.join(base_dir, full_file_prefix + ".log"),
@@ -123,7 +123,7 @@ full_gr_fitter.close()
 # print('=== Restart from pickle and ADD Spitzer Data ===')
 # complete_fitter = mmexo.mmexofast.fit(
 #    files=ground_data_files + space_data_files,
-#    parallax_grid=True,
+#    parallax_point_lens="grid",
 #    renormalize_errors=True,
 #    verbose=True,
 #    restart_file='test_output/ob0939_uc02c_gr_restart.pkl',
@@ -143,7 +143,7 @@ full_gr_fitter.close()
 # full_fitter = mmexo.mmexofast.fit(
 #    files=ground_data_files + space_data_files,
 #    coords=coords, fit_type='point lens',
-#    parallax_grid=True, renormalize_errors=True,
+#    parallax_point_lens="grid", renormalize_errors=True,
 #    verbose=True,
 #    output_config=OutputConfig(
 #        base_dir=base_dir, file_head='ob0939_uc02c_full', save_log=True, save_plots=True,
@@ -154,7 +154,7 @@ full_gr_fitter.close()
 #
 # fixed_fb_fitter = mmexo.mmexofast.fit(
 #     files=ground_data_files + space_data_files, coords=coords, fit_type='point lens',
-#     parallax_grid=True,
+#     parallax_point_lens="grid",
 #     fix_blend_flux={ground_data_files[0]: True},
 #     restart_file='test_output/ob0939_uc02c_full_restart.txt',
 #     output_config=OutputConfig(

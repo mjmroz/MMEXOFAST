@@ -39,7 +39,7 @@ class AnomalyFinderTest:
             test_data = TestDataSet(lc_num=self.lc_num)
             self._fitter = mmexo.mmexofast.MMEXOFASTFitter(
                 files=[test_data.file_w149, test_data.file_z087],
-                no_parallax=True,
+                parallax_point_lens=False,
                 renormalize_errors=False,
                 fit_type="point_lens",
             )
