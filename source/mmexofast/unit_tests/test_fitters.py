@@ -103,6 +103,24 @@ class TestAnomalyFitter(unittest.TestCase):
         assert fitter.datasets[0] == self.data
         assert fitter.datasets[0].n_epochs == 1600
 
+    def test_parallax_parameters_have_nonzero_initial_walkers(self):
+        initial_guess = dict(self.true_params)
+        initial_guess.update({"pi_E_N": 0.0, "pi_E_E": 0.0})
+        parameters_to_fit = [
+            *fitters.AnomalyFitter.default_parameters_to_fit,
+            "pi_E_N",
+            "pi_E_E",
+        ]
+        fitter = fitters.AnomalyFitter(
+            datasets=[self.data],
+            initial_guess=initial_guess,
+            parameters_to_fit=parameters_to_fit,
+            mag_methods=[],
+        )
+
+        self.assertGreater(fitter.sigmas["pi_E_N"], 0.0)
+        self.assertGreater(fitter.sigmas["pi_E_E"], 0.0)
+
     def test_mag_methods_error(self):
         with self.assertRaises(ValueError):
             test_fitter = fitters.AnomalyFitter(

@@ -6,6 +6,7 @@ import pickle
 import tempfile
 import unittest
 from contextlib import ExitStack
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import mmexofast as mmexo
@@ -136,6 +137,7 @@ EXPECTED_STEPS_BINARY = (
     + _STEPS_RENORM
     + _STEPS_FIT_BINARY
     + _STEPS_CHECK_BINARY_RENORM
+    + _STEPS_PARALLAX_GRIDS
 )
 
 # ---------------------------------------------------------------------------
@@ -318,6 +320,20 @@ class TestPointLensWorkflow(unittest.TestCase):
         actual = [(step.name, step.stage) for step in fitter.planned_steps]
         self.assertEqual(actual, EXPECTED_STEPS)
 
+    def test_invalid_parallax_option_values_raise_value_error(self):
+        for option in ("parallax_point_lens", "parallax_binary_lens"):
+            for value in ("Grid", "yes", 1, None):
+                with self.subTest(option=option, value=value):
+                    with self.assertRaisesRegex(ValueError, option):
+                        MMEXOFASTFitter(**{option: value})
+
+    def test_binary_grid_option_requires_binary_lens_workflow(self):
+        with self.assertRaisesRegex(
+            ValueError,
+            "parallax_binary_lens='grid' requires fit_type='binary_lens'",
+        ):
+            MMEXOFASTFitter(parallax_binary_lens="grid")
+
     def test_finite_source_point_lens_adds_fspl_step(self):
         """
         Enabling finite_source_point_lens adds the static FSPL step to the
@@ -420,15 +436,12 @@ class TestPointLensWorkflow(unittest.TestCase):
             fit_types.SourceType.POINT,
         )
 
-    def test_binary_lens_parallax_uses_finite_source_keys(self):
+    def test_point_lens_parallax_uses_finite_source_keys(self):
         """
-        Binary-lens parallax fits should keep using finite-source keys while
-        the point-lens finite-source branch remains enabled.
+        Point-lens parallax fits should use finite-source keys while the
+        point-lens finite-source branch remains enabled.
         """
-        fitter = self._make_fitter(
-            finite_source_point_lens=True,
-            parallax_binary_lens=True,
-        )
+        fitter = self._make_fitter(finite_source_point_lens=True)
 
         fspl_key = fit_types.FitKey(
             lens_type=fit_types.LensType.POINT,
@@ -684,12 +697,210 @@ class TestBinaryLensWorkflow(unittest.TestCase):
             fit_type="binary_lens",
             renormalize_errors=True,
             parallax_point_lens="grid",
+            parallax_binary_lens="grid",
         )
         defaults.update(kwargs)
         return MMEXOFASTFitter(**defaults)
 
     def _patch_fit_methods(self, fitter):
         return patch_fitter_methods(self, fitter, EXPECTED_STEPS_BINARY)
+
+    def _prepare_binary_parallax_fit(self, fitter):
+        fitter.intermediate_results.estimate_binary_lens_parameters = {
+            "WideAxisPlanet": SimpleNamespace(
+                ulens={
+                    "t_0": 2456836.0,
+                    "u_0": 0.3,
+                    "t_E": 20.0,
+                    "log_rho": -2.0,
+                    "log_s": 0.1,
+                    "log_q": -3.0,
+                    "alpha": 90.0,
+                },
+                mag_methods=[],
+                mag_methods_parameters=None,
+            )
+        }
+
+    def _run_mocked_binary_fit(self, fitter):
+        result = MagicMock()
+        result.get_params_from_results.return_value = {"pi_E_N": 0.1}
+        result.get_sigmas_from_results.return_value = {}
+        with ExitStack() as stack:
+            best_point_lens = SimpleNamespace(
+                params=STATIC_PSPL_PARAMS,
+                chi2=lambda: 1000.0,
+            )
+            stack.enter_context(
+                patch.object(
+                    fitter,
+                    "select_best_point_lens_model",
+                    return_value=best_point_lens,
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    fitter,
+                    "select_best_model_by_type",
+                    return_value=best_point_lens,
+                )
+            )
+            model_builder = stack.enter_context(
+                patch.object(
+                    fitter.model_config, "build", return_value=MagicMock()
+                )
+            )
+            stack.enter_context(
+                patch.object(
+                    fitter.event_config,
+                    "build",
+                    return_value=SimpleNamespace(get_chi2=lambda: 100.0),
+                )
+            )
+            anomaly_fitter = stack.enter_context(
+                patch("mmexofast.mmexofast.AnomalyFitter")
+            )
+            anomaly_fitter.return_value.run.return_value = None
+            stack.enter_context(
+                patch(
+                    "mmexofast.mmexofast.MMEXOFASTFitResults",
+                    return_value=result,
+                )
+            )
+            fitter.fit_binary_lens_models()
+        return anomaly_fitter, model_builder
+
+    def test_binary_parallax_mcmc_uses_point_lens_branch_seeds(self):
+        fitter = self._make_fitter(parallax_binary_lens=True)
+        self._prepare_binary_parallax_fit(fitter)
+        branch_seeds = {
+            fit_types.ParallaxBranch.U0_PLUS: {
+                "t_0": 2456837.0,
+                "u_0": 0.2,
+                "t_E": 21.0,
+                "pi_E_N": 0.3,
+                "pi_E_E": -0.1,
+            },
+            fit_types.ParallaxBranch.U0_MINUS: {
+                "t_0": 2456835.0,
+                "u_0": -0.2,
+                "t_E": 19.0,
+                "pi_E_N": -0.3,
+                "pi_E_E": 0.1,
+            },
+        }
+        for branch, params in branch_seeds.items():
+            fitter.all_fit_results.set(
+                mmexo.FitRecord(
+                    model_key=fit_types.FitKey(
+                        lens_type=fit_types.LensType.POINT,
+                        source_type=fit_types.SourceType.POINT,
+                        parallax_branch=branch,
+                        lens_orb_motion=fit_types.LensOrbMotion.NONE,
+                    ),
+                    params=params,
+                )
+            )
+
+        anomaly_fitter, _ = self._run_mocked_binary_fit(fitter)
+
+        self.assertEqual(anomaly_fitter.call_count, 2)
+        calls_by_branch = {
+            call.kwargs["initial_guess"]["u_0"]: call.kwargs
+            for call in anomaly_fitter.call_args_list
+        }
+        for branch_params in branch_seeds.values():
+            kwargs = calls_by_branch[branch_params["u_0"]]
+            for name in ("t_0", "u_0", "t_E", "pi_E_N", "pi_E_E"):
+                self.assertEqual(
+                    kwargs["initial_guess"][name], branch_params[name]
+                )
+            self.assertEqual(kwargs["initial_guess"]["log_rho"], -2.0)
+            self.assertIn("pi_E_N", kwargs["parameters_to_fit"])
+            self.assertIn("pi_E_E", kwargs["parameters_to_fit"])
+
+        binary_keys = [
+            record.model_key
+            for record in fitter.all_fit_results.values()
+            if record.model_key.lens_type is fit_types.LensType.BINARY
+        ]
+        self.assertEqual(
+            {key.parallax_branch for key in binary_keys},
+            set(branch_seeds),
+        )
+
+    def test_binary_parallax_mcmc_seeds_each_branch_without_point_parallax(self):
+        fitter = self._make_fitter(
+            parallax_binary_lens=True,
+            parallax_point_lens=False,
+        )
+        self._prepare_binary_parallax_fit(fitter)
+        fitter.all_fit_results.set(
+            mmexo.FitRecord(
+                model_key=STATIC_PSPL_KEY,
+                params=STATIC_PSPL_PARAMS,
+            )
+        )
+
+        anomaly_fitter, _ = self._run_mocked_binary_fit(fitter)
+
+        self.assertEqual(anomaly_fitter.call_count, 2)
+        for call in anomaly_fitter.call_args_list:
+            initial_guess = call.kwargs["initial_guess"]
+            self.assertEqual(initial_guess["t_0"], STATIC_PSPL_PARAMS["t_0"])
+            self.assertEqual(initial_guess["u_0"], STATIC_PSPL_PARAMS["u_0"])
+            self.assertEqual(initial_guess["t_E"], STATIC_PSPL_PARAMS["t_E"])
+            self.assertEqual(initial_guess["pi_E_N"], 0.0)
+            self.assertEqual(initial_guess["pi_E_E"], 0.0)
+            self.assertIn("pi_E_N", call.kwargs["parameters_to_fit"])
+            self.assertIn("pi_E_E", call.kwargs["parameters_to_fit"])
+
+        binary_keys = [
+            record.model_key
+            for record in fitter.all_fit_results.values()
+            if record.model_key.lens_type is fit_types.LensType.BINARY
+        ]
+        self.assertEqual(
+            {key.parallax_branch for key in binary_keys},
+            {
+                fit_types.ParallaxBranch.U0_PLUS,
+                fit_types.ParallaxBranch.U0_MINUS,
+            },
+        )
+
+    def test_binary_fit_without_binary_parallax_drops_parallax_parameters(self):
+        fitter = self._make_fitter(parallax_binary_lens=False)
+        self._prepare_binary_parallax_fit(fitter)
+        estimated_params = (
+            fitter.intermediate_results.estimate_binary_lens_parameters[
+                "WideAxisPlanet"
+            ].ulens
+        )
+        estimated_params.update({"pi_E_N": 0.3, "pi_E_E": -0.1})
+
+        anomaly_fitter, model_builder = self._run_mocked_binary_fit(fitter)
+
+        self.assertNotIn("pi_E_N", model_builder.call_args.kwargs["parameters"])
+        self.assertNotIn("pi_E_E", model_builder.call_args.kwargs["parameters"])
+        self.assertEqual(anomaly_fitter.call_count, 1)
+        initial_guess = anomaly_fitter.call_args.kwargs["initial_guess"]
+        self.assertNotIn("pi_E_N", initial_guess)
+        self.assertNotIn("pi_E_E", initial_guess)
+        self.assertNotIn(
+            "pi_E_N", anomaly_fitter.call_args.kwargs.get("parameters_to_fit", [])
+        )
+        self.assertNotIn(
+            "pi_E_E", anomaly_fitter.call_args.kwargs.get("parameters_to_fit", [])
+        )
+        binary_keys = [
+            record.model_key
+            for record in fitter.all_fit_results.values()
+            if record.model_key.lens_type is fit_types.LensType.BINARY
+        ]
+        self.assertEqual(len(binary_keys), 1)
+        self.assertIs(
+            binary_keys[0].parallax_branch, fit_types.ParallaxBranch.NONE
+        )
 
     def test_dry_run_planned_steps(self):
         """
@@ -701,6 +912,36 @@ class TestBinaryLensWorkflow(unittest.TestCase):
 
         actual = [(step.name, step.stage) for step in fitter.planned_steps]
         self.assertEqual(actual, EXPECTED_STEPS_BINARY)
+
+    def test_binary_parallax_grid_requires_binary_grid_option(self):
+        point_lens_grid_only = self._make_fitter(
+            dry_run=True,
+            parallax_point_lens="grid",
+            parallax_binary_lens=False,
+        )
+        point_lens_grid_only.fit()
+        point_lens_only_steps = [
+            (step.name, step.stage)
+            for step in point_lens_grid_only.planned_steps
+        ]
+        self.assertNotIn(
+            ("run_parallax_grids", "parallax_grids"),
+            point_lens_only_steps,
+        )
+
+        binary_grid_only = self._make_fitter(
+            dry_run=True,
+            parallax_point_lens=False,
+            parallax_binary_lens="grid",
+        )
+        binary_grid_only.fit()
+        binary_grid_steps = [
+            (step.name, step.stage) for step in binary_grid_only.planned_steps
+        ]
+        self.assertIn(
+            ("run_parallax_grids", "parallax_grids"),
+            binary_grid_steps,
+        )
 
     def test_stop_before_search_for_anomaly(self):
         """
@@ -746,7 +987,11 @@ class TestBinaryLensWorkflow(unittest.TestCase):
         )
         fitter.fit()
 
-        expected = _STEPS_FIT_BINARY[1:] + _STEPS_CHECK_BINARY_RENORM
+        expected = (
+            _STEPS_FIT_BINARY[1:]
+            + _STEPS_CHECK_BINARY_RENORM
+            + _STEPS_PARALLAX_GRIDS
+        )
         actual = [(step.name, step.stage) for step in fitter.planned_steps]
         self.assertEqual(actual, expected)
 
@@ -761,7 +1006,7 @@ class TestBinaryLensWorkflow(unittest.TestCase):
         )
         fitter.fit()
 
-        expected = []
+        expected = _STEPS_PARALLAX_GRIDS
         actual = [(step.name, step.stage) for step in fitter.planned_steps]
         self.assertEqual(actual, expected)
 
@@ -787,6 +1032,9 @@ class TestBinaryLensWorkflow(unittest.TestCase):
             stack.enter_context(
                 patch.object(fitter, "refit_all", return_value=None)
             )
+            parallax_grids = stack.enter_context(
+                patch.object(fitter, "run_parallax_grids", return_value=None)
+            )
             fitter.fit()
 
         actual_names = [step.name for step in fitter.completed_steps]
@@ -796,6 +1044,7 @@ class TestBinaryLensWorkflow(unittest.TestCase):
             actual_names.index("renormalize_datasets"),
             actual_names.index("refit_all"),
         )
+        parallax_grids.assert_called_once_with()
 
 
 class TestPointLensWorkflowWithInitialResults(unittest.TestCase):
@@ -1024,6 +1273,7 @@ class TestExecutionLoopDynamicSteps(unittest.TestCase):
             fit_type="binary_lens",
             renormalize_errors=True,
             parallax_point_lens="grid",
+            parallax_binary_lens="grid",
             stop_after="check_binary_renorm:check_needs_renorm",
         )
 
@@ -1189,6 +1439,95 @@ class TestSelectBestPointLensModel(unittest.TestCase):
         fitter.all_fit_results.set(incomplete_parallax)
         self.assertIs(fitter.select_best_point_lens_model(), complete_static)
 
+    def test_select_best_model_by_type_filters_all_requested_types(self):
+        fitter = self._make_fitter()
+        binary_plus = self._make_record(
+            fit_types.FitKey(
+                lens_type=fit_types.LensType.BINARY,
+                source_type=fit_types.SourceType.FINITE,
+                parallax_branch=fit_types.ParallaxBranch.U0_PLUS,
+                lens_orb_motion=fit_types.LensOrbMotion.NONE,
+                binary_model_type="WideAxis",
+            ),
+            chi2_value=80.0,
+        )
+        binary_plus_better = self._make_record(
+            fit_types.FitKey(
+                lens_type=fit_types.LensType.BINARY,
+                source_type=fit_types.SourceType.FINITE,
+                parallax_branch=fit_types.ParallaxBranch.U0_PLUS,
+                lens_orb_motion=fit_types.LensOrbMotion.NONE,
+                binary_model_type="CloseAxis",
+            ),
+            chi2_value=70.0,
+        )
+        binary_minus = self._make_record(
+            fit_types.FitKey(
+                lens_type=fit_types.LensType.BINARY,
+                source_type=fit_types.SourceType.FINITE,
+                parallax_branch=fit_types.ParallaxBranch.U0_MINUS,
+                lens_orb_motion=fit_types.LensOrbMotion.NONE,
+                binary_model_type="WideAxis",
+            ),
+            chi2_value=10.0,
+        )
+        point_plus = self._make_record(
+            self._make_parallax_key(), chi2_value=5.0
+        )
+        for record in (
+            binary_plus,
+            binary_plus_better,
+            binary_minus,
+            point_plus,
+        ):
+            fitter.all_fit_results.set(record)
+
+        best = fitter.select_best_model_by_type(
+            [
+                fit_types.LensType.BINARY,
+                fit_types.ParallaxBranch.U0_PLUS,
+            ]
+        )
+
+        self.assertIs(best, binary_plus_better)
+
+    def test_select_best_model_by_type_ignores_incomplete_if_complete_exists(
+        self,
+    ):
+        fitter = self._make_fitter()
+        complete = self._make_record(
+            self._make_parallax_key(), chi2_value=80.0
+        )
+        incomplete = self._make_record(
+            self._make_parallax_key(fit_types.ParallaxBranch.U0_MINUS)
+        )
+        fitter.all_fit_results.set(complete)
+        fitter.all_fit_results.set(incomplete)
+
+        self.assertIs(
+            fitter.select_best_model_by_type(
+                [fit_types.LensType.POINT]
+            ),
+            complete,
+        )
+
+    def test_select_best_model_by_typee_raises_when_no_match(self):
+        fitter = self._make_fitter()
+        fitter.all_fit_results.set(
+            self._make_record(self._make_static_key(), chi2_value=100.0)
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "No fits found"):
+            fitter.select_best_model_by_type(
+                [fit_types.LensType.BINARY]
+            )
+
+    def test_select_best_model_by_typee_rejects_unsupported_values(self):
+        fitter = self._make_fitter()
+
+        with self.assertRaisesRegex(TypeError, "must be members"):
+            fitter.select_best_model_by_type(["binary"])
+
 
 class TestRestartFromPickleWithStopConditions(unittest.TestCase):
     """
@@ -1233,6 +1572,7 @@ class TestRestartFromPickleWithStopConditions(unittest.TestCase):
             fit_type="binary_lens",
             renormalize_errors=True,
             parallax_point_lens="grid",
+            parallax_binary_lens="grid",
         )
         defaults.update(kwargs)
         return MMEXOFASTFitter(restart_file=restart_file, **defaults)
@@ -1322,6 +1662,7 @@ class TestRestartFromPickleWithStopConditions(unittest.TestCase):
         expected = (
             _STEPS_FIT_BINARY[1:]  # fit_binary_lens_models only
             + _STEPS_CHECK_BINARY_RENORM
+            + _STEPS_PARALLAX_GRIDS
         )
         actual = [(step.name, step.stage) for step in fitter.planned_steps]
         self.assertEqual(actual, expected)
