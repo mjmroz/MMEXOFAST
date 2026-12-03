@@ -13,7 +13,9 @@ from DC18_classes import TestDataSet, dir_
 import mmexofast as mmexo
 from mmexofast.config import MODULE_PATH
 
-base_dir = os.path.join(MODULE_PATH, "DC18Test", "temp_output", "parallax_test")
+base_dir = os.path.join(
+    MODULE_PATH, "DC18Test", "temp_output", "parallax_test"
+)
 
 
 def fit_lc(lc_num, verbose=False):
@@ -32,7 +34,7 @@ def fit_lc(lc_num, verbose=False):
         parallax_binary_lens=True,
         log_file=os.path.join(output_dir, file_prefix + ".log"),
         restart_file=os.path.join(output_dir, file_prefix + ".pkl"),
-        #stop_after='fit_binary_lens:estimate_binary_lens_parameters',
+        # stop_after='fit_binary_lens:estimate_binary_lens_parameters',
         limb_darkening_coeffs_gamma={"W149": 0.0, "Z087": 0.0},
         output_config=mmexo.OutputConfig(
             output_dir=Path(output_dir),
