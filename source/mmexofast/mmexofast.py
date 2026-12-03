@@ -1177,34 +1177,8 @@ class MMEXOFASTFitter:
         steps.extend(self._build_binary_fit_steps())
         if self.renormalize_errors:
             steps.extend(self._build_check_binary_renorm_steps())
-        if self.parallax_binary_lens == True:
-            steps.extend(self._build_parallax_binary_lens_steps())
-
-        return steps
-
-    def _build_parallax_binary_lens_steps(self) -> list[WorkflowStep]:
-        """
-        Build one WorkflowStep per parallax branch.
-
-        Returns
-        -------
-        list of WorkflowStep
-        """
-        if self.parallax_binary_lens is False:
-            return []
-
-        steps = []
-        for key in self._iter_parallax_point_lens_keys():
-            branch = key.parallax_branch
-            name = f"fit_parallax_{branch.value.lower()}"
-            steps.append(
-                WorkflowStep(
-                    name=name,
-                    func=lambda b=branch: self.fit_parallax(branch=b),
-                    stage="fit_binary_lens_parallax",
-                    description=f"Fit parallax model for branch {branch.value}",
-                )
-            )
+        if self.parallax_binary_lens == "grid":
+            steps.extend(self._build_parallax_grid_steps())
         return steps
 
     def _build_event_search_steps(self) -> list[WorkflowStep]:
@@ -1734,6 +1708,11 @@ class MMEXOFASTFitter:
 
         for key in keys:
             seed = self._get_parallax_seed_params(key)
+            logger.info(
+                "Fitting parallax model for branch %s with seed: %s",
+                key.parallax_branch.value,
+                seed,
+            )
             result = self._do_parallax_fit(seed, source_type=key.source_type)
             if result is not None:
                 self.all_fit_results.set(
@@ -2247,6 +2226,86 @@ class MMEXOFASTFitter:
         """
         return self._select_best_lens_model(LensType.BINARY)
 
+    def select_best_model_by_type(self, typ_configuration):
+        """
+        Return the lowest-chi-squared fit matching the requested model types.
+
+        ``typ_configuration`` is a list or tuple of enum members. Each
+        member constrains the corresponding ``FitKey`` field; constraints
+        for different fields are combined, while multiple values for the
+        same field are alternatives.
+
+        For example, ``[LensType.BINARY, ParallaxBranch.U0_PLUS]`` selects
+        among binary-lens fits on the ``U0_PLUS`` parallax branch, regardless
+        of source type, orbital motion, or binary model type.
+
+        Incomplete matching results are ignored when any complete matching
+        result exists. If all matches are incomplete, the sole match is
+        returned; multiple incomplete matches are ambiguous and raise.
+
+        Parameters
+        ----------
+        typ_configuration : list or tuple
+            Enum members from ``LensType``, ``SourceType``,
+            ``ParallaxBranch``, and/or ``LensOrbMotion``.
+
+        Returns
+        -------
+        FitRecord
+
+        Raises
+        ------
+        TypeError
+            If the configuration is not a list or tuple, or contains an
+            unsupported value.
+        RuntimeError
+            If no results match, or multiple matching results are incomplete.
+        """
+        key_attributes = {
+            LensType: "lens_type",
+            SourceType: "source_type",
+            ParallaxBranch: "parallax_branch",
+            LensOrbMotion: "lens_orb_motion",
+        }
+        if not isinstance(typ_configuration, (list, tuple)):
+            raise TypeError("typ_configuration must be a list or tuple.")
+
+        constraints = {}
+        for value in typ_configuration:
+            attribute = key_attributes.get(type(value))
+            if attribute is None:
+                raise TypeError(
+                    "typ_configuration values must be members of LensType, "
+                    "SourceType, ParallaxBranch, or LensOrbMotion."
+                )
+            constraints.setdefault(attribute, set()).add(value)
+
+        matching_fits = [
+            record
+            for key, record in self.all_fit_results.items()
+            if all(
+                getattr(key, attribute) in allowed_values
+                for attribute, allowed_values in constraints.items()
+            )
+        ]
+        if not matching_fits:
+            raise RuntimeError(
+                "No fits found matching typ_configuration "
+                f"{typ_configuration!r}."
+            )
+
+        complete_fits = [
+            record for record in matching_fits if record.chi2() is not None
+        ]
+        if complete_fits:
+            return min(complete_fits, key=lambda record: record.chi2())
+        if len(matching_fits) == 1:
+            return matching_fits[0]
+        raise RuntimeError(
+            "Multiple incomplete fits match typ_configuration "
+            f"{typ_configuration!r}; cannot select best model."
+        )
+
     def select_best_model(self) -> FitRecord:
         """
         Return the overall best ``FitRecord`` across all lens types.
@@ -2524,7 +2583,11 @@ class MMEXOFASTFitter:
             Dynamically generated follow-up steps, or None if no
             additional steps are required.
         """
-        best_pspl = self.select_best_point_lens_model()
+        static = self._check_if_estimated_binary_lens_are_static()
+        if static:
+            best_pspl =  self.select_best_model_by_type([LensType.POINT, ParallaxBranch.NONE])
+        else: 
+            best_pspl = self.select_best_point_lens_model()
         pspl_chi2 = best_pspl.chi2()
         n_data = sum(np.sum(dataset.good) for dataset in self.datasets)
         logger.info(f"PL chi2: {pspl_chi2:.1f}, N_good: {n_data}")
@@ -2532,84 +2595,235 @@ class MMEXOFASTFitter:
         # TODO: Implement grid search for high-mag models. See gridsearches.BinaryGridSearch()
         # TODO: Separate models (key/param items) into separate steps.
         # TODO: Check for and implement point source binary lens models.
-
+        
         for (
-            key,
-            params,
+            caustic_topology,
+            estimated_params
         ) in self.intermediate_results.estimate_binary_lens_parameters.items():
-            model = self.model_config.build(
-                parameters=params.ulens,
-                magnification_methods=params.mag_methods,
-                magnification_methods_parameters=params.mag_methods_parameters,
-                default_magnification_method="point_source_point_lens",
-            )
-            event = self.event_config.build(
-                model=model,
-                datasets=self.datasets,
-            )
-            binary_chi2 = event.get_chi2()
-            logger.info(f"{key} initial chi2: {binary_chi2:.1f}")
-            if (pspl_chi2 - binary_chi2) * n_data / np.min(
-                (binary_chi2, pspl_chi2)
-            ) < 3.0:
-                logger.info(
-                    "Binary model does not improve chi2 enough, skipping."
-                )
-                # TODO: if model is "alt" try seeding from the fitted regular solution.
+            if self.check_if_binary_lens_model_is_better(estimated_params, pspl_chi2=pspl_chi2, n_data=n_data) is False:
+                logger.info("Binary lens model not better than point lens model. Skipping binary lens fitting.")
                 continue
+            if self.parallax_binary_lens is True:
+                parallax_seeds = (
+                    [
+                        (parallax_key, self._get_parallax_seed_params(parallax_key))
+                        for parallax_key in self._iter_parallax_point_lens_keys()
+                    ]
 
-            # Do the fit
-            anomaly_fitter = AnomalyFitter(
-                datasets=self.datasets,
-                initial_guess=params.ulens,
-                anomaly_lc_params=self.intermediate_results.anomaly_lc_params,
-                mag_methods=params.mag_methods,
-                mag_methods_parameters=params.mag_methods_parameters,
-                model_config=self.model_config,
-                event_config=self.event_config,
-                pool=self.pool,
-            )
-            logger.debug(f"initial sigmas: {anomaly_fitter.sigmas}")
-            msg = anomaly_fitter.run()
-            if msg is not None:
-                logger.warning(msg)
-                continue
-
-            results = MMEXOFASTFitResults(anomaly_fitter)
-            logger.info(f"Fitted params ({key}): {results.best}")
-            logger.info(
-                f"       sigmas ({key}): {results.get_sigmas_from_results()}"
-            )
-
-            # Save the results to all results
-            fit_key = FitKey(
-                lens_type=LensType.BINARY,
-                source_type=SourceType.FINITE,  # TODO: In the future, want to allow for rho=0 fits.
-                parallax_branch=ParallaxBranch.NONE,
-                lens_orb_motion=LensOrbMotion.NONE,
-                binary_model_type=key.replace("Planet", "").replace(
-                    "Binary", ""
-                ),
-            )
-            self.all_fit_results.set(
-                FitRecord.from_full_result(
-                    model_key=fit_key,
-                    full_result=results,
-                    renorm_factors=self.renorm_factors,
-                    fixed=False,
                 )
-            )
-            if (
-                self._output_config is not None
-            ) and self._output_config.save_plots:
-                self._plot_event(
-                    anomaly_fitter.get_event(),
-                    suptitle=f"{key}: {anomaly_fitter.best['chi2']:.1f}\n{anomaly_fitter.get_event().model.parameters}",
-                )
-                path = self._output_config.plot_path(f"_{key}")
-                plt.savefig(path)
+                for parallax_key, parallax_params in parallax_seeds:
+                    fitter_kwargs = self._get_fitter_kwargs_binary_lens_parallax(estimated_params, parallax_key, parallax_params, caustic_topology)
+                    self._run_binary_lens_fit(fitter_kwargs, parallax_key.parallax_branch, caustic_topology)
+            else:
+                fitter_kwargs = self._get_fitter_kwargs_binary_lens_static(estimated_params, caustic_topology)
+                self._run_binary_lens_fit(fitter_kwargs, ParallaxBranch.NONE, caustic_topology)
 
         return None
+
+    def _check_if_estimated_binary_lens_are_static(self):
+        """
+        Check if the estimated binary lens parameters are static (no parallax).
+        """
+        for (
+            caustic_topology,
+            estimated_params
+        ) in self.intermediate_results.estimate_binary_lens_parameters.items():
+            if "pi_E_N" in estimated_params.ulens or "pi_E_E" in estimated_params.ulens:
+                logger.info(f"Estimated binary lens parameters for {caustic_topology} include parallax. Parallax will be included in the fit.")
+                return False
+        logger.info("Estimated binary lens parameters do not include parallax. Static binary lens fit will be performed.")
+        return True
+
+    def check_if_binary_lens_model_is_better(self, estimated_params, caustic_topology='', pspl_chi2=None, n_data=None):
+        """
+        Check if the binary lens model improves chi2 enough over the point lens model.
+        """ 
+        if pspl_chi2 is None:
+            best_pspl = self.select_best_point_lens_model()
+            pspl_chi2 = best_pspl.chi2()
+        if n_data is None:
+            n_data = sum(np.sum(dataset.good) for dataset in self.datasets)
+        binary_params = dict(estimated_params.ulens)
+        if self.parallax_binary_lens is not True:
+            binary_params.pop("pi_E_N", None)
+            binary_params.pop("pi_E_E", None)
+        model = self.model_config.build(
+            parameters=binary_params,
+            magnification_methods=estimated_params.mag_methods,
+            magnification_methods_parameters=estimated_params.mag_methods_parameters,
+            default_magnification_method="point_source_point_lens",
+        )
+        event = self.event_config.build(
+            model=model,
+            datasets=self.datasets,
+        )
+        binary_chi2 = event.get_chi2()
+        logger.info(f"{caustic_topology} initial chi2: {binary_chi2:.1f}")
+        if (pspl_chi2 - binary_chi2) * n_data / np.min(
+            (binary_chi2, pspl_chi2)
+        ) < 3.0:
+            logger.info(
+                "Binary model does not improve chi2 enough, skipping."
+            )
+            # TODO: if model is "alt" try seeding from the fitted regular solution.
+            
+            return False
+        else:
+            return True
+
+    def _get_fitter_kwargs_binary_lens_parallax(self, estimated_params, parallax_key, parallax_params, caustic_topology):
+        """
+        Fit a binary lens model with parallax.
+
+        Parameters
+        ----------
+        estimated_params : dict
+            Estimated parameters for the binary lens model.
+        parallax_key : FitKey
+            The parallax FitKey being used for the fit.
+        parallax_params : dict
+            Starting parameter dict for the parallax model.
+        caustic_topology : str
+            The caustic topology of the binary lens model.
+        Returns
+        -------
+        dict
+            Keyword arguments for the AnomalyFitter.
+        """
+
+        initial_guess = dict(estimated_params.ulens)
+        branch = parallax_key.parallax_branch
+        if "pi_E_N" not in initial_guess or "pi_E_E" not in initial_guess:
+            for param_name in (
+                "t_0",
+                "u_0",
+                "t_E",
+                "pi_E_N",
+                "pi_E_E",
+            ):
+                if param_name in parallax_params:
+                    initial_guess[param_name] = parallax_params[param_name]
+                print(f"parallax_key: {parallax_key}")
+                print(f"parallax_params: {parallax_params}")
+                print(f"initial_guess: {initial_guess}")
+                if parallax_params['pi_E_N'] == 0 and parallax_params['pi_E_E'] == 0 and param_name in parallax_params:
+                    logger.info(f"For  {caustic_topology}, and  {branch.value}: Substituting initial{param_name} with value from single lens parallax fit: {initial_guess[param_name]}")
+        parameters_to_fit = list(set([
+            *AnomalyFitter.default_parameters_to_fit,
+            "pi_E_N",
+            "pi_E_E",
+        ]))
+        
+        fitter_kwargs = dict(
+            datasets=self.datasets,
+            parameters_to_fit = parameters_to_fit,
+            initial_guess=initial_guess,
+            anomaly_lc_params=self.intermediate_results.anomaly_lc_params,
+            mag_methods=estimated_params.mag_methods,
+            mag_methods_parameters=estimated_params.mag_methods_parameters,
+            model_config=self.model_config,
+            event_config=self.event_config,
+            pool=self.pool,
+            
+        )
+
+        return fitter_kwargs
+    
+    def _get_fitter_kwargs_binary_lens_static(self, estimated_params, caustic_topology):
+        """
+        Get the fitter kwargs for a static binary lens fit.
+
+        Parameters
+        ----------
+        estimated_params : dict
+            The estimated parameters for the binary lens.
+        caustic_topology : str
+            The caustic topology of the fit.
+
+        Returns
+        -------
+        dict
+            Keyword arguments for the AnomalyFitter.
+        """
+        initial_guess = dict(estimated_params.ulens)
+        if "pi_E_N" in initial_guess or "pi_E_E" in initial_guess:
+            initial_guess.pop("pi_E_N", None)
+            initial_guess.pop("pi_E_E", None)
+            logger.info(
+                f"For {caustic_topology}: Removing pi_E_N and pi_E_E from initial guess for static binary lens fit."
+            )
+        fitter_kwargs = dict(
+            datasets=self.datasets,
+            initial_guess=initial_guess,
+            anomaly_lc_params=self.intermediate_results.anomaly_lc_params,
+            mag_methods=estimated_params.mag_methods,
+            mag_methods_parameters=estimated_params.mag_methods_parameters,
+            model_config=self.model_config,
+            event_config=self.event_config,
+            pool=self.pool,
+        )
+        return fitter_kwargs
+
+    def _run_binary_lens_fit(self, fitter_kwargs, branch, caustic_topology):
+        """
+        Run the binary lens fit with the given fitter_kwargs.
+        """
+        logger.debug(f"Initial guess: {fitter_kwargs['initial_guess']}")
+
+        anomaly_fitter = AnomalyFitter(**fitter_kwargs)
+        logger.debug(f"initial sigmas: {anomaly_fitter.sigmas}")
+        msg = anomaly_fitter.run()
+        if msg is not None:
+            logger.warning(msg)
+            return
+
+        results = MMEXOFASTFitResults(anomaly_fitter)
+        branch_label = (
+            f", {branch.value}"
+            if branch is not ParallaxBranch.NONE
+            else ""
+        )
+        logger.info(f"Fitted params ({caustic_topology}{branch_label}): {results.best}")
+        logger.info(
+            f"       sigmas ({caustic_topology}{branch_label}): "
+            f"{results.get_sigmas_from_results()}"
+        )
+
+        fit_key = FitKey(
+            lens_type=LensType.BINARY,
+            source_type=SourceType.FINITE,  # TODO: In the future, want to allow for rho=0 fits.
+            parallax_branch=branch,
+            lens_orb_motion=LensOrbMotion.NONE,
+            binary_model_type=caustic_topology.replace("Planet", "").replace(
+                "Binary", ""
+            ),
+        )
+        self.all_fit_results.set(
+            FitRecord.from_full_result(
+                model_key=fit_key,
+                full_result=results,
+                renorm_factors=self.renorm_factors,
+                fixed=False,
+            )
+        )
+        if (
+            self._output_config is not None
+        ) and self._output_config.save_plots:
+            self._plot_event(
+                anomaly_fitter.get_event(),
+                suptitle=(
+                    f"{caustic_topology}{branch_label}: "
+                    f"{anomaly_fitter.best['chi2']:.1f}\n"
+                    f"{anomaly_fitter.get_event().model.parameters}"
+                ),
+            )
+            suffix = (
+                f"_{caustic_topology}_{branch.value}"
+                if branch is not ParallaxBranch.NONE
+                else f"_{caustic_topology}"
+            )
+            path = self._output_config.plot_path(suffix)
+            plt.savefig(path)    
 
     def check_needs_renorm(self) -> Optional[list[WorkflowStep]]:
         """

@@ -1327,6 +1327,10 @@ class AnomalyFitter(EmceeLCFitter):
                 sigmas[param] = 0.001 * abs(self.initial_guess["t_E"])
             elif param == "alpha":
                 sigmas[param] = 0.0001
+            elif param in ("pi_E_N", "pi_E_E"):
+                sigmas[param] = max(
+                    0.001 * abs(self.initial_guess[param]), 0.001
+                )
             elif param.startswith("log_"):
                 sigmas[param] = 0.0001
 
